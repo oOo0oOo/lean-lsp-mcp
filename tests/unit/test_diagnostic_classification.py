@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from lean_lsp_mcp.diagnostic_utils import process_diagnostics
+import pytest
+
+from lean_lsp_mcp.diagnostic_utils import goal_to_structured, process_diagnostics
 from lean_lsp_mcp.models import DiagnosticCategory
 
 
@@ -132,3 +134,54 @@ def test_severity_filter_still_applies_before_dedup() -> None:
     )
 
     assert [item.message for item in result.items] == ["an error"]
+
+
+def test_structured_goal_keeps_a_turnstile_notation_in_its_hypothesis() -> None:
+    """A project can declare its own `⊢` notation, for derivability say."""
+    result = goal_to_structured("Γ : List Formula\nφ : Formula\nh : Γ ⊢ φ\n⊢ Γ ⊢ φ")
+
+    assert [(entry.name, entry.type) for entry in result.context] == [
+        ("Γ", "List Formula"),
+        ("φ", "Formula"),
+        ("h", "Γ ⊢ φ"),
+    ]
+    assert result.goal == "Γ ⊢ φ"
+
+
+def test_structured_goal_ignores_an_indented_turnstile_in_its_target() -> None:
+    """Lean indents a target's later lines, even ones that begin with `⊢`."""
+    result = goal_to_structured("⊢ let a := 1;\n  ⊢ a")
+
+    assert result.goal == "let a := 1;\n  ⊢ a"
+
+
+@pytest.mark.parametrize(
+    ("goal", "target"),
+    [
+        # `Std.Do` proof mode after `let w := ih`.
+        (
+            "case succ\nP : SPred []\nn : Nat\nih :\n  \n  hP : P\n  ⊢ₛ P\n"
+            "w : \nhP : P\n⊢ₛ P := ih\n⊢ \n  hP : P\n  ⊢ₛ P",
+            "hP : P\n  ⊢ₛ P",
+        ),
+        # The same shape from goal syntax like iris-lean's, with a plain `⊢ `.
+        (
+            "P Q : Prop\nih :\n  \n  ∗HP : P\n  ⊢ Q\nw : \n∗HP : P\n⊢ Q := ih\n⊢ True",
+            "True",
+        ),
+    ],
+)
+def test_structured_goal_skips_an_unindented_let_type(goal: str, target: str) -> None:
+    """Lean does not indent a `let` type, so its lines can reach column 0."""
+    assert goal_to_structured(goal).goal == target
+
+
+def test_structured_goal_without_a_goal_turnstile_is_unknown() -> None:
+    """A `conv` goal starts with `|`, so a hypothesis `⊢` is not its split."""
+    goal = "h : Γ ⊢ φ\n| φ"
+
+    result = goal_to_structured(goal)
+
+    assert result.status == "unknown"
+    assert result.context == []
+    assert result.goal == goal

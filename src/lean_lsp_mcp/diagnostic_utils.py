@@ -201,10 +201,12 @@ def goal_to_structured(goal: str) -> StructuredGoal:
     goal = (goal or "").strip()
     if not goal or goal.lower() == "no goals":
         return StructuredGoal(context=[], goal=None, status="complete", pretty=goal)
-    if "⊢" not in goal:
+    # Hypotheses and targets can contain `⊢`. Lean's own begins a line, but an
+    # unindented `let` type above it can too, so split at the last such line.
+    context_text, turnstile, target = f"\n{goal}".rpartition("\n⊢ ")
+    if not turnstile:
         return StructuredGoal(context=[], goal=goal, status="unknown", pretty=goal)
 
-    context_text, target = goal.split("⊢", 1)
     context: list[GoalContextEntry] = []
     current_name: str | None = None
     current_type_lines: list[str] = []
