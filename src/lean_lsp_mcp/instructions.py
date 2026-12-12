@@ -38,6 +38,8 @@ INSTRUCTIONS = f"""## General Rules
 - **lean_leansearch** ({_limit("leansearch")}): Natural language -> mathlib
 - **lean_loogle** ({_limit("loogle")}): Type pattern -> mathlib
 - **lean_leanfinder** ({_limit("leanfinder")}): Semantic/conceptual search
+- **lean_gigalean_search**, **lean_gigalean_search_papers**: Find public Lean files or formalized papers.
+- **lean_gigalean_type_search**: Search across repositories, then **lean_gigalean_get_decl** with a pinned decl_id. GigaLean shares {_limit("gigalean")} across these tools. Use public queries only. Check imports and hypotheses locally.
 - **lean_hammer_premise** ({_limit("hammer_premise")}): Goal -> premises for simp/aesop
 
 ## Search Decision Tree

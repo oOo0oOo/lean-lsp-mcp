@@ -113,6 +113,7 @@ async def test_app_lifespan_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
             "leansearch": [],
             "loogle": [],
             "leanfinder": [],
+            "gigalean": [],
             "hammer_premise": [],
         }
 
