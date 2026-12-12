@@ -579,3 +579,52 @@ class MinimalHypothesesResult(ToolOutputModel):
         default=0,
         description="Count of implicit {x : α} / instance [inst] binders not probed",
     )
+
+
+class GigaLeanFile(ToolOutputModel):
+    repo: str
+    path: str
+    blob_url: str
+    paper_id: str | None = None
+
+
+class GigaLeanPaper(ToolOutputModel):
+    paper_id: str
+    repo: str
+    file_count: int
+    url: str
+    sample_path: str | None = None
+
+
+class GigaLeanType(ToolOutputModel):
+    name: str
+    kind: str
+    type_sig: str
+    repo: str
+    path: str
+    url: str
+    decl_id: str | None = None
+
+
+class GigaLeanDeclaration(ToolOutputModel):
+    pinned: Literal[True]
+    decl_id: str
+    name: str
+    source_header: str
+    repo: str
+    path: str
+    head_sha: str
+    line: int
+    url: str
+
+
+class GigaLeanFiles(ToolOutputModel):
+    items: list[GigaLeanFile]
+
+
+class GigaLeanPapers(ToolOutputModel):
+    items: list[GigaLeanPaper]
+
+
+class GigaLeanTypes(ToolOutputModel):
+    items: list[GigaLeanType]

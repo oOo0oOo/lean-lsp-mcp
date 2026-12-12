@@ -349,6 +349,27 @@ Search for Lean definitions and theorems using [loogle.lean-lang.org](https://lo
 ```
 </details>
 
+#### lean_gigalean_search
+
+Search [GigaLean](https://gigalean.org) across public repositories. The four tools
+share a limit of 10 requests per 30 seconds. Set `GIGALEAN_API_URL` to use a
+self-hosted instance instead of `https://api.gigalean.org`. Only send public
+queries and filters to the hosted service. No local files or goals are read.
+
+- `lean_gigalean_search(query="entropy")` finds Lean files and their source links.
+- `lean_gigalean_search_papers(query="2501.03234")` finds paper formalizations by
+  arXiv ID, slug or topic. A paper may have several matching repositories.
+- `lean_gigalean_type_search(query="Nat.add_comm", repo="teorth/analysis")`
+  searches names, signatures or conclusions (e.g. `|- _ + _ = _`) without
+  forwarding the query to another service.
+- `lean_gigalean_get_decl(decl_id=...)` reads a pinned source header. Pass the
+  exact non-null `decl_id` from a type hit. Repeat the search on a stale snapshot.
+
+All three searches accept `domain` and `num_results` (default 5, range 1–100).
+File and type searches also accept `repo` as `owner/repository`. Check the
+statement and imports in your own Lean environment before using a name.
+A matching source header does not certify a proof.
+
 #### lean_leanfinder
 
 Semantic search for Mathlib theorems using Lean Finder.
