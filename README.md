@@ -223,6 +223,7 @@ This MCP server works out-of-the-box without any configuration. However, a few o
 - `LEAN_LSP_MCP_TOKEN`: Secret token for bearer authentication when using `streamable-http` or `sse` transport. If set, bearer auth is required for every request.
 - `LEAN_BUILD_CONCURRENCY`: Build concurrency mode for `lean_build`. Options: `allow` (default), `cancel`, `share`.
 - `LEAN_HAMMER_URL`: URL for a self-hosted [Lean Hammer Premise Search](https://github.com/hanwenzhu/lean-premise-server) instance. Rate limits are skipped when set to a custom backend.
+- `LEAN_QED_URL`: base URL of a [QED](https://qedsquare.com) instance for `lean_qed_search` (default `https://qedsquare.com`). Rate limits are skipped when set to a custom backend.
 - `LEAN_LOOGLE_LOCAL`: Set to `true`, `1`, or `yes` to enable local loogle (see [Local Loogle](#local-loogle) section).
 - `LEAN_LOOGLE_MODULE`: Root module for local Loogle (default: `Mathlib`). Use a built module such
   as `Init` or `Mathlib.Data.Nat.Basic` to search it and its imports with a smaller index. Indices
@@ -439,7 +440,7 @@ The included Docker image defaults to:
 Notes:
 
 - `LEAN_MCP_DISABLED_TOOLS` is a startup default and can be overridden by `docker run -e`.
-- Using `--network none` can break tools that require network access (`leansearch`, `loogle`, `leanfinder`, `hammer_premise`) and dependency downloads.
+- Using `--network none` can break tools that require network access (`leansearch`, `loogle`, `leanfinder`, `hammer_premise`, `qed_search`) and dependency downloads.
 - The entrypoint exits immediately if `LEAN_PROJECT_PATH` does not exist.
 
 For more information, you can use [Awesome MCP Security](https://github.com/Puliczek/awesome-mcp-security) as a starting point.

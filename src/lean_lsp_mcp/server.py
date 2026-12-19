@@ -312,6 +312,7 @@ async def app_lifespan(server: MCPServer) -> AsyncIterator[AppContext]:
                 "loogle": [],
                 "leanfinder": [],
                 "hammer_premise": [],
+                "qed": [],
             },
             lean_search_available=_RG_AVAILABLE,
             active_transport=active_transport,

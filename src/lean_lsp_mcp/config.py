@@ -171,6 +171,7 @@ RATE_LIMITS: dict[str, tuple[int, int]] = {
     "loogle": (3, 30),
     "leanfinder": (10, 30),
     "hammer_premise": (6, 30),
+    "qed": (10, 30),
 }
 
 LEANFINDER_URL_ENV = "LEAN_FINDER_URL"
@@ -179,6 +180,14 @@ DEFAULT_LEANFINDER_URL = "https://lean-lsp-proxy.leanfinder.workers.dev"
 
 def leanfinder_url() -> str:
     return os.environ.get(LEANFINDER_URL_ENV, DEFAULT_LEANFINDER_URL)
+
+
+QED_URL_ENV = "LEAN_QED_URL"
+DEFAULT_QED_URL = "https://qedsquare.com"
+
+
+def qed_url() -> str:
+    return os.environ.get(QED_URL_ENV, DEFAULT_QED_URL).rstrip("/")
 
 
 def hammer_url() -> str:

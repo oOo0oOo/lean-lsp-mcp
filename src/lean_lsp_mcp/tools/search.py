@@ -32,6 +32,8 @@ from lean_lsp_mcp.models import (
     IndexStatus,
     LeanFinderResult,
     LeanFinderResults,
+    QedResults,
+    QedTheorem,
     LeanSearchResult,
     LeanSearchResults,
     LocalSearchResult,
@@ -423,3 +425,79 @@ async def hammer_premise(
 
     items = [PremiseResult(name=r["name"]) for r in results]
     return PremiseResults(items=items)
+
+
+@tool(
+    "lean_qed_search",
+    annotations=ToolAnnotations(
+        title="QED Search",
+        read_only_hint=True,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
+@server.rate_limited(
+    "qed",
+    *config.RATE_LIMITS["qed"],
+    bypass=lambda: config.is_custom_backend(config.QED_URL_ENV, config.DEFAULT_QED_URL),
+)
+async def qed_search(
+    ctx: server.ToolContext,
+    query: Annotated[
+        str,
+        Field(description="Lean name, words, or a Lean statement or part of one"),
+    ],
+    num_results: Annotated[int, Field(description="Max results", ge=1, le=50)] = 5,
+) -> QedResults:
+    """Search theorems QED verified across published Lean projects, beyond mathlib.
+
+    QED builds each project, replays every declaration in several Lean kernels and
+    checks its axioms. Each result has the exact statement, its non-standard axioms
+    and the page with the evidence. Use it to learn whether a statement is already
+    proved elsewhere before proving it, then check what applies locally.
+
+    Examples: "Nat.exists_infinite_primes", "infinitely many primes",
+    "∀ n : ℕ, ∃ p, n ≤ p ∧ Nat.Prime p".
+    """
+    params = urllib.parse.urlencode({"q": query, "limit": int(num_results)})
+    req = urllib.request.Request(
+        f"{config.qed_url()}/api/v1/theorems?{params}",
+        headers={"User-Agent": config.user_agent(), "Accept": "application/json"},
+        method="GET",
+    )
+    await server._safe_report_progress(
+        ctx, progress=1, total=10, message="Awaiting response from QED"
+    )
+    data = await server._urlopen_json(req, timeout=10)
+    if not isinstance(data, dict):
+        raise server.LeanToolError("QED returned an unexpected response.")
+    if "error" in data:
+        err = data["error"]
+        message = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+        raise server.LeanToolError(f"QED: {message}")
+    items = data.get("items")
+    if not isinstance(items, list):
+        raise server.LeanToolError("QED returned no result list.")
+
+    results: list[QedTheorem] = []
+    for r in items[: int(num_results)]:
+        if not isinstance(r, dict):
+            continue
+        results.append(
+            QedTheorem(
+                name=r.get("name", ""),
+                project=r.get("project", ""),
+                status=r.get("status", ""),
+                statement=r.get("statement", ""),
+                module=r.get("module"),
+                nonstandard_axioms=list(r.get("nonstandard_axioms") or []),
+                kernels_accepted=r.get("kernels_accepted"),
+                kernels=r.get("kernels"),
+                last_verified_at=r.get("last_verified_at"),
+                url=r.get("url", ""),
+            )
+        )
+    matched = data.get("matched")
+    return QedResults(
+        items=results, matched=matched if isinstance(matched, str) else None
+    )
