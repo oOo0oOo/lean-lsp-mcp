@@ -114,6 +114,7 @@ async def test_app_lifespan_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
             "loogle": [],
             "leanfinder": [],
             "hammer_premise": [],
+            "qed": [],
         }
 
 

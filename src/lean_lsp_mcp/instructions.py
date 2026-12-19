@@ -39,6 +39,7 @@ INSTRUCTIONS = f"""## General Rules
 - **lean_loogle** ({_limit("loogle")}): Type pattern -> mathlib
 - **lean_leanfinder** ({_limit("leanfinder")}): Semantic/conceptual search
 - **lean_hammer_premise** ({_limit("hammer_premise")}): Goal -> premises for simp/aesop
+- **lean_qed_search** ({_limit("qed")}): Name, words or statement -> theorems verified in published Lean projects
 
 ## Search Decision Tree
 1. "Does X exist locally?" -> lean_local_search
@@ -46,6 +47,7 @@ INSTRUCTIONS = f"""## General Rules
 3. "Find lemma with type pattern" -> lean_loogle
 4. "What's the Lean name for concept X?" -> lean_leanfinder
 5. "What closes this goal?" / "What to feed simp?" -> lean_hammer_premise
+6. "Has this been proved in some Lean project, and under which axioms?" -> lean_qed_search
 
 After finding a name: lean_local_search to verify, lean_hover_info for signature.
 

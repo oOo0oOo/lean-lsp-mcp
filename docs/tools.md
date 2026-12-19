@@ -407,6 +407,42 @@ Note: We use a simplified version, [LeanHammer](https://github.com/JOSHCLUNE/Lea
 
 ### Project-level tools
 
+#### lean_qed_search
+
+Search theorems that [QED](https://qedsquare.com) verified in published Lean projects beyond the local one. QED builds each project, replays every declaration in several Lean kernels and checks its axioms.
+
+Queries go to `https://qedsquare.com/api/v1/theorems`. You can set an environment variable `LEAN_QED_URL` to point to another instance; rate limits are skipped for a custom backend.
+
+- Takes a Lean name, words, or a Lean statement or part of one.
+- Each result has the exact statement, the status (`verified`, or `conditional` with non-standard axioms), the axioms beyond Lean's standard three, the kernels that accepted it and its page with the evidence.
+- `matched` says how the results matched the query, for example `some words` when no result has every word.
+
+<details>
+<summary>Example output</summary>
+
+Query: `Nat.ofFinDigits_cons`
+
+```json
+{
+  "items": [
+    {
+      "name": "Nat.ofFinDigits_cons",
+      "project": "leanprover-community.batteries",
+      "status": "verified",
+      "statement": "theorem Nat.ofFinDigits_cons : ∀ {base : Nat} {d : Fin base} {l : List (Fin base)}, Nat.ofFinDigits (d :: l) = (↑d : Nat) * base ^ List.length l + Nat.ofFinDigits l",
+      "nonstandard_axioms": [],
+      "kernels_accepted": 6,
+      "kernels": 6,
+      "last_verified_at": "2026-12-19T12:56:02Z",
+      "url": "https://qedsquare.com/t/leanprover-community.batteries/Nat.ofFinDigits_cons"
+    }
+  ],
+  "matched": "every word"
+}
+```
+
+</details>
+
 #### lean_build
 
 Run `lake build` and restart the Lean LSP server.

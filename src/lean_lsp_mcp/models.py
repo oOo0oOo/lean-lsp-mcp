@@ -390,6 +390,43 @@ class LoogleResults(ToolOutputModel):
     )
 
 
+class QedTheorem(ToolOutputModel):
+    name: str = Field(description="Fully qualified Lean declaration name")
+    project: str = Field(description="QED project the theorem belongs to")
+    status: str = Field(
+        description="verified, or conditional when it depends on axioms beyond Lean's standard three"
+    )
+    statement: str = Field(description="The exact Lean statement QED checked")
+    module: str | None = Field(
+        default=None, description="Lean module of the declaration"
+    )
+    nonstandard_axioms: list[str] = Field(
+        default_factory=list,
+        description="Axioms beyond propext, Classical.choice and Quot.sound",
+    )
+    kernels_accepted: int | None = Field(
+        default=None,
+        description="Kernels that accepted the declaration in the last run",
+    )
+    kernels: int | None = Field(default=None, description="Kernels in the last run")
+    last_verified_at: str | None = Field(
+        default=None, description="When QED last checked it (RFC 3339)"
+    )
+    url: str = Field(description="The theorem's page, with its evidence")
+
+
+class QedResults(ToolOutputModel):
+    """Wrapper for QED results list."""
+
+    items: list[QedTheorem] = Field(
+        default_factory=list, description="List of theorems QED verified"
+    )
+    matched: str | None = Field(
+        default=None,
+        description="How the results matched the query, as QED reports it (for example 'some words')",
+    )
+
+
 class LeanFinderResults(ToolOutputModel):
     """Wrapper for Lean Finder results list."""
 
