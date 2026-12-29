@@ -204,14 +204,22 @@ This MCP server works out-of-the-box without any configuration. However, a few o
 ### Environment Variables
 
 - `LEAN_LOG_LEVEL`: Log level for the server. Options are "INFO", "WARNING", "ERROR", "NONE". Defaults to "INFO".
-- `LEAN_LOG_FILE_CONFIG`: Config file path for logging, with priority over `LEAN_LOG_LEVEL`. If not set, logs are printed to stdout.
+- `LEAN_LOG_FILE_CONFIG`: Config file path for logging, with priority over `LEAN_LOG_LEVEL`. If not set, logs are printed to stderr.
 - `LEAN_PROJECT_PATH`: Path to your Lean project root. A valid Lean project root must contain `lean-toolchain` and either `lakefile.lean` or `lakefile.toml`. Relative `file_path` arguments resolve against this root. This variable is required for `streamable-http` and `sse`.
 - `LEAN_MCP_DISABLED_TOOLS`: Comma-separated list of tool names to remove from MCP tool listing.
 - `LEAN_MCP_INSTRUCTIONS`: Replacement server instructions string.
 - `LEAN_MCP_TOOL_DESCRIPTIONS`: JSON object mapping tool names to replacement descriptions.
+- `LEAN_LSP_MAX_OPEN_FILES`: Soft limit on regular files kept open per project (default `4`).
+  Files in use can temporarily exceed it. Each open file typically has a Lean worker.
+  With both scratch pools in use, the defaults can give four file workers, one parallel
+  scratch worker and one sequential scratch worker per project. Each stdio server
+  maintains its own clients.
+- `LEAN_MCP_PREWARM_FILES`: Comma-separated project-relative files to open in the
+  background at startup. Set the root with `LEAN_PROJECT_PATH` or `--lean-project-path`.
 - `LEAN_MCP_SCRATCH_SLOTS`: Number of parallel scratch documents used for snippet
   trials. Defaults to `1`; increase it only when parallel attempts are worth the
-  additional Lean process memory.
+  additional Lean process memory. The LSP paths for `lean_run_code` and `lean_verify`
+  share a separate single slot. Both pools are created on demand.
 - `LEAN_MCP_MAX_OUTPUT_CHARS`: Per-field character budget for goal states and
   diagnostic messages. Defaults to `6000`; oversized text is elided from the
   middle so both the local context and the goal target survive. Set to `0` to
@@ -221,7 +229,13 @@ This MCP server works out-of-the-box without any configuration. However, a few o
 - `LEAN_REPL_TIMEOUT`: Per-command timeout in seconds (default: 60).
 - `LEAN_REPL_MEM_MB`: Memory budget per REPL in MiB (default: 16384). Linux uses a kernel address-space limit (respecting any lower inherited hard limit). macOS samples resident memory of the REPL process tree every 100 ms and kills the group on excess; brief overshoot between samples is possible. Windows does not enforce this budget.
 - `LEAN_LSP_MCP_TOKEN`: Secret token for bearer authentication when using `streamable-http` or `sse` transport. If set, bearer auth is required for every request.
-- `LEAN_BUILD_CONCURRENCY`: Build concurrency mode for `lean_build`. Options: `allow` (default), `cancel`, `share`.
+- `LEAN_BUILD_CONCURRENCY`: Controls overlapping `lean_build` requests to one server.
+  `allow` (default) runs overlapping builds concurrently. `cancel` and `share`
+  request cancellation of the older build and start the new one: with `cancel`, the
+  earlier caller gets a superseded error; with `share`, it waits for the latest result.
+  Builds are not coordinated between separate servers or separate `sse` connections.
+- `LEAN_FINDER_URL`: Override the [Lean Finder endpoint](docs/tools.md#lean_leanfinder).
+  The client-side rate limit still applies.
 - `LEAN_HAMMER_URL`: URL for a self-hosted [Lean Hammer Premise Search](https://github.com/hanwenzhu/lean-premise-server) instance. Rate limits are skipped when set to a custom backend.
 - `LEAN_LOOGLE_LOCAL`: Set to `true`, `1`, or `yes` to enable local loogle (see [Local Loogle](#local-loogle) section).
 - `LEAN_LOOGLE_MODULE`: Root module for local Loogle (default: `Mathlib`). Use a built module such
