@@ -110,7 +110,7 @@ Accepts:
 - optional `column` to target an exact source position, similar to `lean_goal`
 
 Execution mode:
-- When `LEAN_REPL=true` and `column` is omitted, uses the REPL tactic mode for up to 5x faster execution (see [Environment Variables](#environment-variables)).
+- When `LEAN_REPL=true` and `column` is omitted, uses the REPL tactic mode for up to 5x faster execution (see [Environment Variables](../README.md#environment-variables)).
 - When `column` is provided, uses the LSP path so the attempt is evaluated at the exact source position.
 
 <details>
@@ -247,7 +247,7 @@ For each explicit `(h : T)` hypothesis of a theorem, drop it and re-elaborate th
 
 Skips implicit `{x : α}` and instance `[inst : C]` binders. Does not rewrite the proof body — a body that names `h` will fail to elaborate without the binder, which is the truthful answer (load-bearing).
 
-Slow: each hypothesis triggers a full re-elaboration capped at `inactivity_timeout` (default 60 s). The original file content is restored before the tool returns.
+Each variant is checked on a scratch document with an `inactivity_timeout` of 60 s by default. The original file stays unchanged.
 
 <details>
 <summary>Example output (one of two hypotheses unused)</summary>
@@ -290,7 +290,9 @@ Results also include declarations that exist only in the language server's symbo
 
 ### External Search Tools
 
-Currently most external tools are separately **rate limited to 3 requests per 30 seconds**. Please don't ruin the fun for everyone by overusing these amazing free services!
+For the default public endpoints, the MCP server allows 90 LeanSearch, 10 Lean Finder,
+6 Lean Hammer premise search and 3 Loogle requests per 30 seconds, counted separately.
+Custom `LEAN_HAMMER_URL` and `LOOGLE_URL` endpoints bypass their respective limits.
 
 Please cite the original authors of these tools if you use them!
 
