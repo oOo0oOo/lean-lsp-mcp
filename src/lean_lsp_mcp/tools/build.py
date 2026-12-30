@@ -65,4 +65,4 @@ async def lsp_build(
     coordinator = app_ctx.build_coordinator
     if coordinator is None or coordinator.mode == "allow":
         return await build_factory()
-    return await coordinator.run(build_factory)
+    return await coordinator.run(build_factory, project_path=lean_project_path_obj)

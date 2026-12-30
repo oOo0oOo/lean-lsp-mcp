@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from lean_lsp_mcp.server import lsp_build
+from lean_lsp_mcp.models import BuildResult
+from lean_lsp_mcp.server import BuildCoordinator, lsp_build
 
 
 class _FailingClient:
@@ -53,6 +54,46 @@ def build_mocks(tmp_path):
     build_proc.wait = AsyncMock()
 
     return project, ctx, cache_proc, build_proc
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(10)
+@pytest.mark.parametrize("switch_project", [False, True])
+async def test_share_only_follows_builds_of_same_project(
+    build_mocks, tmp_path, switch_project
+):
+    project, ctx, _, _ = build_mocks
+    lifespan = ctx.request_context.lifespan_context
+    lifespan.build_coordinator = BuildCoordinator("share")
+    lifespan.project_switching_allowed = True
+    lifespan.repl = None
+    target = _make_project(tmp_path / "other") if switch_project else project
+    started = asyncio.Event()
+
+    async def build(ctx, root, *args):
+        if not started.is_set():
+            assert root == project
+            started.set()
+            await asyncio.Event().wait()
+        return BuildResult(success=True, output=root.name)
+
+    with patch("lean_lsp_mcp.server._run_build", side_effect=build):
+        first = asyncio.create_task(lsp_build(ctx))
+        await started.wait()
+        started.clear()
+        second = asyncio.create_task(lsp_build(ctx, str(project / ".." / project.name)))
+        await started.wait()
+        one, two, latest = await asyncio.gather(
+            first, second, lsp_build(ctx, str(target))
+        )
+
+    assert latest.success and latest.output == target.name
+    for result in (one, two):
+        if switch_project:
+            assert not result.success and not result.output
+            assert result.errors == ["Build superseded by newer request."]
+        else:
+            assert result == latest
 
 
 def make_read(output: bytes):

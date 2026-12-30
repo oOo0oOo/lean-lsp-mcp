@@ -29,9 +29,13 @@ class BuildCoordinator:
         self.mode = mode
         self._lock = asyncio.Lock()
         self._current_task: asyncio.Task[BuildResult] | None = None
+        self._current_project: Path | None = None
 
     async def run(
-        self, build_factory: Callable[[], Coroutine[Any, Any, BuildResult]]
+        self,
+        build_factory: Callable[[], Coroutine[Any, Any, BuildResult]],
+        *,
+        project_path: Path | None = None,
     ) -> BuildResult:
         if self.mode == "allow":
             return await build_factory()
@@ -40,6 +44,7 @@ class BuildCoordinator:
             if self._current_task and not self._current_task.done():
                 self._current_task.cancel()
             self._current_task = asyncio.create_task(build_factory())
+            self._current_project = project_path
             task = self._current_task
 
         try:
@@ -47,19 +52,19 @@ class BuildCoordinator:
         except asyncio.CancelledError:
             if not task.cancelled():
                 raise
-            if self.mode == "cancel":
-                return BuildResult(
-                    success=False,
-                    output="",
-                    errors=["Build superseded by newer request."],
-                )
-            while True:
+            # A later replacement can switch projects even if the first one didn't.
+            while self.mode == "share" and self._current_project == project_path:
                 latest = self._current_task
                 try:
                     return await latest
                 except asyncio.CancelledError:
                     if self._current_task is latest:
                         raise
+            return BuildResult(
+                success=False,
+                output="",
+                errors=["Build superseded by newer request."],
+            )
 
 
 @dataclass
