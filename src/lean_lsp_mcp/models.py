@@ -582,10 +582,18 @@ class MinimalHypothesesResult(ToolOutputModel):
 
 
 class GigaLeanFile(ToolOutputModel):
+    _omit_none_fields = frozenset(
+        {"sorry_free", "t0_verified", "assurance_level", "lean_toolchain"}
+    )
+
     repo: str
     path: str
     blob_url: str
     paper_id: str | None = None
+    sorry_free: bool | None = None
+    t0_verified: bool | None = None
+    assurance_level: str | None = None
+    lean_toolchain: str | None = None
 
 
 class GigaLeanPaper(ToolOutputModel):
@@ -597,6 +605,24 @@ class GigaLeanPaper(ToolOutputModel):
 
 
 class GigaLeanType(ToolOutputModel):
+    _omit_none_fields = frozenset(
+        {
+            "source_header",
+            "elaborated_type",
+            "is_mathlib_core",
+            "is_cslib_core",
+            "is_foundation_core",
+            "is_private",
+            "sorry_free",
+            "t0_verified",
+            "assurance_level",
+            "t0_receipt_url",
+            "duplicate_count",
+            "lean_toolchain",
+            "snapshot_id",
+        }
+    )
+
     name: str
     kind: str
     type_sig: str
@@ -604,9 +630,37 @@ class GigaLeanType(ToolOutputModel):
     path: str
     url: str
     decl_id: str | None = None
+    source_header: str | None = None
+    elaborated_type: str | None = None
+    is_mathlib_core: bool | None = None
+    is_cslib_core: bool | None = None
+    is_foundation_core: bool | None = None
+    is_private: bool | None = None
+    sorry_free: bool | None = None
+    t0_verified: bool | None = None
+    assurance_level: str | None = None
+    t0_receipt_url: str | None = None
+    duplicate_count: int | None = None
+    lean_toolchain: str | None = None
+    snapshot_id: str | None = None
 
 
 class GigaLeanDeclaration(ToolOutputModel):
+    _omit_none_fields = frozenset(
+        {
+            "elaborated_type",
+            "is_mathlib_core",
+            "is_cslib_core",
+            "is_foundation_core",
+            "sorry_free",
+            "t0_verified",
+            "assurance_level",
+            "t0_receipt_url",
+            "lean_toolchain",
+            "snapshot_id",
+        }
+    )
+
     pinned: Literal[True]
     decl_id: str
     name: str
@@ -616,6 +670,16 @@ class GigaLeanDeclaration(ToolOutputModel):
     head_sha: str
     line: int
     url: str
+    elaborated_type: str | None = None
+    is_mathlib_core: bool | None = None
+    is_cslib_core: bool | None = None
+    is_foundation_core: bool | None = None
+    sorry_free: bool | None = None
+    t0_verified: bool | None = None
+    assurance_level: str | None = None
+    t0_receipt_url: str | None = None
+    lean_toolchain: str | None = None
+    snapshot_id: str | None = None
 
 
 class GigaLeanFiles(ToolOutputModel):

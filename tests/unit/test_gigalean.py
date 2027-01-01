@@ -123,6 +123,11 @@ async def test_search_and_read_pinned_header(api):
                 "repo": [repo],
                 "limit": ["1"],
                 "include_upstream": ["false"],
+                "prefer_mathlib": ["true"],
+                "exclude_private": ["true"],
+                "sorry_free": ["true"],
+                "include_compiled": ["true"],
+                "deduplicate": ["true"],
             },
         ),
         ("/api/v1/decl", {"decl_id": ["gld1.id"]}),
@@ -133,10 +138,118 @@ async def test_search_and_read_pinned_header(api):
                 "q": ["entropy"],
                 "assistant": ["lean4"],
                 "domain": ["analysis"],
+                "sorry_free": ["true"],
                 "limit": ["5"],
             },
         ),
     ]
+
+
+async def test_rich_metadata_and_v13_filters(api):
+    env, calls, replies = api
+    rich_hit = {
+        "name": "Cslib.DFA.accepts",
+        "kind": "theorem",
+        "type_sig": "(M : DFA α σ) : Prop",
+        "elaborated_type": "∀ {α σ : Type}, DFA α σ → Prop",
+        "repo": "leanprover/cslib",
+        "path": "Cslib/Automata/DFA.lean",
+        "url": "https://example.org/DFA.lean",
+        "decl_id": "gld1.cslib",
+        "is_cslib_core": True,
+        "is_foundation_core": True,
+        "sorry_free": True,
+        "t0_verified": True,
+        "assurance_level": "T0",
+        "t0_receipt_url": "https://api.gigalean.org/api/v1/t0/receipt/abc",
+        "duplicate_count": 2,
+        "lean_toolchain": "leanprover/lean4:v4.37.1",
+        "snapshot_id": "snap-42",
+    }
+    replies.extend(
+        [
+            (200, {"hits": [rich_hit]}),
+            (
+                200,
+                {
+                    "results": [
+                        {
+                            "repo": "leanprover/cslib",
+                            "path": "Cslib/Automata/DFA.lean",
+                            "blob_url": "https://example.org/DFA.lean",
+                            "sorry_free": True,
+                            "t0_verified": True,
+                            "assurance_level": "T0",
+                            "lean_toolchain": "leanprover/lean4:v4.37.1",
+                        }
+                    ]
+                },
+            ),
+            (409, {"error": "stale_snapshot"}),
+        ]
+    )
+    async with connect_stdio_client(
+        sys.executable, ["-m", "lean_lsp_mcp"], env=env
+    ) as client:
+        res = await client.call_tool(
+            "lean_gigalean_type_search",
+            {
+                "query": "DFA.accepts",
+                "prefer_cslib": "true",
+                "t0_only": True,
+                "sorry_free": False,
+                "include_compiled": False,
+                "deduplicate": False,
+                "lean_version": "4.37.1",
+                "snapshot_id": "snap-42",
+            },
+        )
+        assert res.structured_content == {"items": [rich_hit]}
+        files = await client.call_tool(
+            "lean_gigalean_search",
+            {
+                "query": "DFA",
+                "t0_only": True,
+                "sorry_free": False,
+                "lean_version": "4.37.1",
+            },
+        )
+        assert files.structured_content["items"][0]["t0_verified"] is True
+        assert files.structured_content["items"][0]["assurance_level"] == "T0"
+        stale = await client.call_tool(
+            "lean_gigalean_type_search",
+            {"query": "DFA", "snapshot_id": "old-snap"},
+            expect_error=True,
+        )
+        assert stale.is_error and "Stale GigaLean snapshot" in result_text(stale)
+    assert calls[0] == (
+        "/api/v1/typesearch",
+        {
+            "q": ["DFA.accepts"],
+            "include_upstream": ["false"],
+            "prefer_mathlib": ["true"],
+            "prefer_cslib": ["true"],
+            "exclude_private": ["true"],
+            "sorry_free": ["false"],
+            "t0_only": ["true"],
+            "include_compiled": ["false"],
+            "deduplicate": ["false"],
+            "lean_version": ["4.37.1"],
+            "snapshot_id": ["snap-42"],
+            "limit": ["5"],
+        },
+    )
+    assert calls[1] == (
+        "/api/v1/search",
+        {
+            "q": ["DFA"],
+            "assistant": ["lean4"],
+            "sorry_free": ["false"],
+            "t0_only": ["true"],
+            "lean_version": ["4.37.1"],
+            "limit": ["5"],
+        },
+    )
 
 
 async def test_failures_are_not_empty_results(api):

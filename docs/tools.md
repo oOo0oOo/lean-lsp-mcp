@@ -356,12 +356,19 @@ share a limit of 10 requests per 30 seconds. Set `GIGALEAN_API_URL` to use a
 self-hosted instance instead of `https://api.gigalean.org`. Only send public
 queries and filters to the hosted service. No local files or goals are read.
 
-- `lean_gigalean_search(query="entropy")` finds Lean files and their source links.
+- `lean_gigalean_search(query="entropy")` finds Lean files and their source links
+  (defaults to `sorry_free=True`; supports `t0_only=True` and `lean_version`).
 - `lean_gigalean_search_papers(query="2501.03234")` finds paper formalizations by
   arXiv ID, slug or topic. A paper may have several matching repositories.
 - `lean_gigalean_type_search(query="Nat.add_comm", repo="teorth/analysis")`
   searches names, signatures or conclusions (e.g. `|- _ + _ = _`) without
-  forwarding the query to another service.
+  forwarding the query to another service. Defaults to `sorry_free=True`,
+  `exclude_private=True`, `prefer_mathlib=True`, `prefer_cslib="auto"`,
+  `include_compiled=True`, and `deduplicate=True`; also supports `t0_only=True`,
+  `lean_version`, and `snapshot_id`. Hits include optional foundation core
+  (`is_mathlib_core`, `is_cslib_core`, `is_foundation_core`), T0 assurance
+  (`t0_verified`, `assurance_level`, `t0_receipt_url`), compiled `.olean`
+  `elaborated_type`, `duplicate_count`, and `lean_toolchain` metadata when returned.
 - `lean_gigalean_get_decl(decl_id=...)` reads a pinned source header. Pass the
   exact non-null `decl_id` from a type hit. Repeat the search on a stale snapshot.
 
