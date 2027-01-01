@@ -356,3 +356,26 @@ async def test_build_closes_client_still_starting_for_previous_build(
 
     assert [client.closed for client in tracked_clients] == [True, False]
     assert running_shared_client(project) is tracked_clients[1]
+
+
+@pytest.mark.asyncio
+async def test_cancelled_build_closes_client_still_starting(
+    build_mocks, patch_build, tracked_clients
+):
+    """Cancelling a build during the LSP restart does not leave a server behind."""
+    project, ctx, _cache_proc, _build_proc = build_mocks
+    build_proc, finish = _gated_build_process()
+    finish.set()
+    patch_build.side_effect = [build_proc]
+
+    build = asyncio.create_task(lsp_build(ctx, lean_project_path=str(project)))
+    while not tracked_clients:
+        await asyncio.sleep(0)
+    await tracked_clients[0].starting.wait()
+
+    build.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await build
+
+    assert tracked_clients[0].closed
+    assert running_shared_client(project) is None

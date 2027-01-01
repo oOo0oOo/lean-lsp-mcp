@@ -159,7 +159,14 @@ async def _restart_project_client(ctx: Any, project_path: Path) -> None:
             str(project_path),
             max_workers=config.max_open_files(),
         )
-        await client.start()
+        try:
+            await client.start()
+        except BaseException:  # includes cancellation by a newer build
+            try:
+                await client.close()
+            except Exception:
+                logger.exception("Lean client close failed after aborted start")
+            raise
         logger.info("Built project and re-started LSP client")
         attach_shared_client(project_path, client)
         ctx.request_context.lifespan_context.client = client
