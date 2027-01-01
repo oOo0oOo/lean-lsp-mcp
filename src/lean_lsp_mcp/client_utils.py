@@ -259,6 +259,11 @@ def set_build_in_progress(project_path: Path | str, value: bool) -> None:
             _discard_empty_runtime(project_key)
 
 
+def active_build_count(project_path: Path | str) -> int:
+    runtime = _project_runtimes.get(_project_key(project_path))
+    return runtime.active_builds if runtime is not None else 0
+
+
 async def detach_shared_client(
     project_path: Path | str,
 ) -> AsyncLeanLSPClient | None:

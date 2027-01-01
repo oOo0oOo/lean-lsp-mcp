@@ -7,6 +7,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from lean_lsp_mcp import build_utils
+from lean_lsp_mcp.client_utils import close_shared_client, running_shared_client
 from lean_lsp_mcp.server import lsp_build
 
 
@@ -251,3 +253,106 @@ async def test_lsp_build_continues_when_client_close_fails(
     assert failing_client.close_calls == 1
     assert result.success
     assert ctx.request_context.lifespan_context.client is not failing_client
+
+
+class _TrackedClient:
+    """Records every client a build creates; ``start`` blocks on ``start_gate``."""
+
+    created: list[_TrackedClient] = []
+    start_gate: asyncio.Event
+
+    def __init__(self, project_path: str, max_workers: int | None = None) -> None:
+        self.project_path = project_path
+        self.starting = asyncio.Event()
+        self.closed = False
+        self._transport = MagicMock()
+        self.created.append(self)
+
+    @property
+    def alive(self) -> bool:
+        return not self.closed
+
+    async def start(self) -> None:
+        self.starting.set()
+        await self.start_gate.wait()
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def _gated_build_process() -> tuple[MagicMock, asyncio.Event]:
+    """A successful ``lake build`` that runs until its event is set."""
+    finish = asyncio.Event()
+
+    async def read(_size: int) -> bytes:
+        await finish.wait()
+        return b""
+
+    process = MagicMock(returncode=0)
+    process.wait = AsyncMock()
+    process.stdout.read = read
+    return process, finish
+
+
+@pytest.fixture
+def tracked_clients(build_mocks, patch_build, monkeypatch):
+    project = build_mocks[0]
+    monkeypatch.setattr(_TrackedClient, "created", [])
+    monkeypatch.setattr(_TrackedClient, "start_gate", asyncio.Event(), raising=False)
+    monkeypatch.setattr(build_utils, "AsyncLeanLSPClient", _TrackedClient)
+    # A contended asyncio.Lock is tied to its event loop, and each test has its own.
+    monkeypatch.setattr(build_utils, "CLIENT_LOCK", asyncio.Lock())
+    yield _TrackedClient.created
+    close_shared_client(project)
+
+
+@pytest.mark.asyncio
+async def test_overlapping_builds_start_one_client(
+    build_mocks, patch_build, tracked_clients
+):
+    """Only the last of several overlapping builds restarts the LSP client."""
+    project, ctx, _cache_proc, _build_proc = build_mocks
+    _TrackedClient.start_gate.set()
+    first_proc, finish_first = _gated_build_process()
+    second_proc, finish_second = _gated_build_process()
+    patch_build.side_effect = [first_proc, second_proc]
+
+    first = asyncio.create_task(lsp_build(ctx, lean_project_path=str(project)))
+    second = asyncio.create_task(lsp_build(ctx, lean_project_path=str(project)))
+    while patch_build.await_count < 2:
+        await asyncio.sleep(0)
+
+    finish_first.set()
+    assert (await first).success
+    assert tracked_clients == []
+
+    finish_second.set()
+    assert (await second).success
+    assert len(tracked_clients) == 1
+    assert running_shared_client(project) is tracked_clients[0]
+
+
+@pytest.mark.asyncio
+async def test_build_closes_client_still_starting_for_previous_build(
+    build_mocks, patch_build, tracked_clients
+):
+    """A build that begins during the previous restart closes that client."""
+    project, ctx, _cache_proc, _build_proc = build_mocks
+    first_proc, finish_first = _gated_build_process()
+    second_proc, finish_second = _gated_build_process()
+    finish_first.set()
+    finish_second.set()
+    patch_build.side_effect = [first_proc, second_proc]
+
+    first = asyncio.create_task(lsp_build(ctx, lean_project_path=str(project)))
+    while not tracked_clients:
+        await asyncio.sleep(0)
+    await tracked_clients[0].starting.wait()
+
+    second = asyncio.create_task(lsp_build(ctx, lean_project_path=str(project)))
+    await asyncio.sleep(0)
+    _TrackedClient.start_gate.set()
+    await asyncio.gather(first, second)
+
+    assert [client.closed for client in tracked_clients] == [True, False]
+    assert running_shared_client(project) is tracked_clients[1]

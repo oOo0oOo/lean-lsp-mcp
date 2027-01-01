@@ -14,6 +14,8 @@ from mcp.server.mcpserver.utilities.logging import get_logger
 
 from lean_lsp_mcp import config
 from lean_lsp_mcp.client_utils import (
+    CLIENT_LOCK,
+    active_build_count,
     attach_shared_client,
     detach_shared_client,
     set_build_in_progress,
@@ -128,9 +130,12 @@ class LakeBuildRunner:
 
 
 async def _stop_project_clients(ctx: Any, project_path: Path) -> None:
-    session_client = ctx.request_context.lifespan_context.client
-    ctx.request_context.lifespan_context.client = None
-    shared_client = await detach_shared_client(project_path)
+    # The lock waits out a client that is still starting, so it is attached by
+    # the time we look and gets closed here instead of outliving the build.
+    async with CLIENT_LOCK:
+        session_client = ctx.request_context.lifespan_context.client
+        ctx.request_context.lifespan_context.client = None
+        shared_client = await detach_shared_client(project_path)
 
     clients = []
     for client in (session_client, shared_client):
@@ -141,6 +146,23 @@ async def _stop_project_clients(ctx: Any, project_path: Path) -> None:
             await client.close()
         except Exception:
             logger.exception("Lean client close failed during lsp_build restart")
+
+
+async def _restart_project_client(ctx: Any, project_path: Path) -> None:
+    """Start the project's LSP client, unless another build is still running."""
+    async with CLIENT_LOCK:
+        if active_build_count(project_path) > 1:
+            logger.info("Another build is running; leaving the LSP restart to it")
+            return
+
+        client = AsyncLeanLSPClient(
+            str(project_path),
+            max_workers=config.max_open_files(),
+        )
+        await client.start()
+        logger.info("Built project and re-started LSP client")
+        attach_shared_client(project_path, client)
+        ctx.request_context.lifespan_context.client = client
 
 
 async def run_build(
@@ -179,14 +201,7 @@ async def run_build(
                 or [f"Build failed with return code {process.returncode}"],
             )
 
-        client = AsyncLeanLSPClient(
-            str(project_path),
-            max_workers=config.max_open_files(),
-        )
-        await client.start()
-        logger.info("Built project and re-started LSP client")
-        attach_shared_client(project_path, client)
-        ctx.request_context.lifespan_context.client = client
+        await _restart_project_client(ctx, project_path)
         return BuildResult(
             success=True,
             output=runner.output(output_lines),
