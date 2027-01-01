@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import urllib.error
 import urllib.request
 
@@ -15,6 +16,8 @@ from lean_lsp_mcp.utils import LeanToolError
         urllib.error.URLError("timed out"),
         urllib.error.HTTPError("https://x", 503, "Service Unavailable", None, None),
         ValueError("unexpected character"),
+        http.client.IncompleteRead(b"partial"),
+        http.client.BadStatusLine("garbage"),
     ],
 )
 async def test_urlopen_json_surfaces_request_errors(monkeypatch, error):

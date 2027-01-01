@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import http.client
 import inspect
 import ssl
 import time
@@ -37,7 +38,7 @@ async def urlopen_json(req: urllib.request.Request, timeout: float) -> Any:
 
     try:
         return await asyncio.to_thread(request)
-    except (OSError, ValueError) as exc:
+    except (OSError, http.client.HTTPException, ValueError) as exc:
         # Network and JSON errors are not ToolErrors, so the SDK would hide them.
         raise LeanToolError(f"Request to {req.host} failed: {exc}") from exc
 
