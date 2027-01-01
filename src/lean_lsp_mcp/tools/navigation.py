@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import uuid4
 
 from mcp.types import ToolAnnotations
@@ -18,6 +18,7 @@ from lean_lsp_mcp.client_utils import (
     open_synced,
     require_client_for_file,
 )
+from lean_lsp_mcp.outline_utils import _strip_line_comment
 from lean_lsp_mcp.models import (
     CompletionItem,
     CompletionsResult,
@@ -38,11 +39,12 @@ from lean_lsp_mcp.utils import (
 
 _SOURCE_DECLARATION_RE = re.compile(
     r"^(?:@\[[^\]]*\]\s*)*"
-    r"(?:(?:private|protected|noncomputable|partial|unsafe|nonrec)\s+)*"
-    r"(?:theorem|lemma|def|abbrev|opaque|axiom)\s+([^\s:]+)"
+    r"(?:(?:private|protected|public|meta|noncomputable|partial|unsafe|nonrec|scoped|local)\s+)*"
+    r"(?:theorem|lemma|def|abbrev|opaque|axiom)\s+([^\s.:({\[⦃]+(?:\.[^\s.:({\[⦃]+)*)"
 )
 _NAMESPACE_RE = re.compile(r"^namespace\s+(\S+)")
 _SECTION_RE = re.compile(r"^section(?:\s+(\S+))?")
+_MUTUAL_RE = re.compile(r"^mutual\b")
 
 
 def _source_decl_name(lines: list[str], start_line: int) -> tuple[str, int] | None:
@@ -87,11 +89,13 @@ def _namespace_at(lines: list[str], declaration_line: int) -> str:
     """Get the namespace prefix active at a source declaration."""
     scopes: list[tuple[str, str]] = []
     for line in lines[:declaration_line]:
-        text = line.strip()
+        text = _strip_line_comment(line.strip()).strip()
         if match := _NAMESPACE_RE.match(text):
             scopes.append(("namespace", match.group(1)))
         elif match := _SECTION_RE.match(text):
             scopes.append(("section", match.group(1) or ""))
+        elif _MUTUAL_RE.match(text):
+            scopes.append(("mutual", ""))
         elif text == "end" or text.startswith("end "):
             ending = text[4:].strip() if text.startswith("end ") else ""
             if not ending and scopes:
@@ -182,7 +186,7 @@ async def _probe_declaration_location(client, content: str, symbol: str) -> list
     imports = [
         line.strip()
         for line in content.splitlines()
-        if line.strip().startswith(("import ", "public import "))
+        if line.strip().startswith(("import ", "public import ", "meta import "))
     ]
     check_line = f"#check {probe_symbol}"
     probe_content = "\n".join([*imports, check_line, ""])
@@ -284,6 +288,27 @@ def _completion_items(completions: list[dict]) -> list[CompletionItem]:
     ]
 
 
+def _extract_hover_text(contents: Any) -> str:
+    """Extract markdown/plain text from any LSP 3.17 Hover.contents shape."""
+    fallback = "No hover information available."
+    if isinstance(contents, dict):
+        value = contents.get("value")
+        return value if isinstance(value, str) else fallback
+    if isinstance(contents, str):
+        return contents
+    if isinstance(contents, list):
+        parts: list[str] = []
+        for item in contents:
+            if isinstance(item, dict):
+                value = item.get("value")
+                if isinstance(value, str) and value:
+                    parts.append(value)
+            elif isinstance(item, str) and item:
+                parts.append(item)
+        return "\n".join(parts) if parts else fallback
+    return fallback
+
+
 @tool(
     "lean_hover_info",
     annotations=ToolAnnotations(
@@ -319,7 +344,7 @@ async def hover(
     # Get the symbol and the hover information
     h_range = hover_info.get("range")
     symbol = extract_range(file_content, h_range) or ""
-    info = hover_info["contents"].get("value", "No hover information available.")
+    info = _extract_hover_text(hover_info.get("contents"))
     info = info.replace("```lean\n", "").replace("\n```", "").strip()
 
     # Add diagnostics if available
@@ -442,7 +467,9 @@ async def declaration_file(
         )
 
     decl = locations[0]
-    local_path = decl.get("path", "")
+    local_path = decl.get("path") or ""
+    if not local_path:
+        raise server.LeanToolError(f"Could not open declaration file for `{symbol}`.")
 
     try:
         policy = get_path_policy(ctx)
@@ -454,7 +481,7 @@ async def declaration_file(
     except ValueError as exc:
         raise server.LeanToolError(str(exc)) from exc
 
-    if not abs_path.exists():
+    if not abs_path.is_file():
         raise server.LeanToolError(
             f"Could not open declaration file `{abs_path}` for `{symbol}`."
         )
@@ -523,12 +550,13 @@ async def declaration_file(
     decl_end = decl_end_index if decl_end_index is not None else decl_start
     start = max(0, decl_start - context_lines)
     end = min(total_lines, decl_end + 1 + context_lines)
+    end_line = max(start + 1, end) if not file_lines else end
 
     return DeclarationInfo(
         file_path=policy.display_path(abs_path),
         content="\n".join(file_lines[start:end]),
         start_line=start + 1,
-        end_line=end,
+        end_line=end_line,
         total_lines=total_lines,
         declaration_start_line=declaration_start_line,
         declaration_end_line=declaration_end_line,
@@ -584,18 +612,19 @@ async def references(
     except ValueError as exc:
         raise server.LeanToolError(str(exc)) from exc
     for ref in raw_refs:
-        r = ref.get("range", {})
-        display = ref.get("path", "")
-        if display:
-            candidate = (
-                Path(display)
-                if Path(display).is_absolute()
-                else Path(client.project_path) / display
-            )
-            try:
-                display = policy.display_path(candidate)
-            except ValueError:
-                continue
+        display = ref.get("path") or ""
+        if not display:
+            continue
+        r = ref.get("range") or {}
+        candidate = (
+            Path(display)
+            if Path(display).is_absolute()
+            else Path(client.project_path) / display
+        )
+        try:
+            display = policy.display_path(candidate)
+        except ValueError:
+            continue
         items.append(
             ReferenceLocation(
                 file_path=display,
