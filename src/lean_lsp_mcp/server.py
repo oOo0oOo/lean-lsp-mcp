@@ -307,12 +307,7 @@ async def app_lifespan(server: MCPServer) -> AsyncIterator[AppContext]:
         context = AppContext(
             lean_project_path=lean_project_path,
             client=None,
-            rate_limit={
-                "leansearch": [],
-                "loogle": [],
-                "leanfinder": [],
-                "hammer_premise": [],
-            },
+            rate_limit={name: [] for name in config.RATE_LIMITS},
             lean_search_available=_RG_AVAILABLE,
             active_transport=active_transport,
             project_switching_allowed=project_switching_allowed,
@@ -385,6 +380,7 @@ __all__ = [
 from lean_lsp_mcp.tools import analysis as _analysis_tools  # noqa: E402
 from lean_lsp_mcp.tools import build as _build_tools  # noqa: E402
 from lean_lsp_mcp.tools import diagnostics as _diagnostic_tools  # noqa: E402
+from lean_lsp_mcp.tools import gigalean as _gigalean_tools  # noqa: E402
 from lean_lsp_mcp.tools import goals as _goal_tools  # noqa: E402
 from lean_lsp_mcp.tools import navigation as _navigation_tools  # noqa: E402
 from lean_lsp_mcp.tools import search as _search_tools  # noqa: E402
@@ -396,6 +392,7 @@ _TOOL_MODULES = (
     _goal_tools,
     _navigation_tools,
     _search_tools,
+    _gigalean_tools,
     _analysis_tools,
     _widget_tools,
 )

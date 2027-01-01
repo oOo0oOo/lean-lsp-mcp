@@ -21,7 +21,7 @@ MCP server that allows agentic interaction with the [Lean theorem prover](https:
 ## Key Features
 
 * **Rich Lean Interaction**: Access diagnostics, goal states, term information, hover documentation and more.
-* **External Search Tools**: Use `LeanSearch`, `Loogle`, `Lean Finder` and `Lean Hammer` to find relevant theorems and definitions.
+* **External Search Tools**: Use `LeanSearch`, `Loogle`, `Lean Finder`, [GigaLean](docs/tools.md#lean_gigalean_search) and `Lean Hammer` to find relevant theorems and definitions.
 * **Easy Setup**: Simple configuration for various clients, including VSCode, Cursor and Claude Code.
 
 ## Setup
@@ -230,6 +230,7 @@ This MCP server works out-of-the-box without any configuration. However, a few o
 - `LEAN_LOOGLE_LOCAL_ONLY`: Set to `true`, `1`, or `yes` to refuse remote Loogle fallback when local
   search is unavailable. Defaults to false; this does not disable other remote search tools.
 - `LEAN_LOOGLE_CACHE_DIR`: Override the cache directory for local loogle (default: `~/.cache/lean-lsp-mcp/loogle`).
+- `GIGALEAN_API_URL`: Base URL for [GigaLean](docs/tools.md#lean_gigalean_search) searches (default: `https://api.gigalean.org`).
 - `LOOGLE_URL`: URL for a self-hosted Loogle instance (default: `https://loogle.lean-lang.org`). Rate limits are skipped when set to a custom backend.
 - `LOOGLE_HEADERS`: JSON object of extra HTTP headers for Loogle requests (e.g. `'{"X-API-Key": "..."}'`).
 
@@ -439,7 +440,7 @@ The included Docker image defaults to:
 Notes:
 
 - `LEAN_MCP_DISABLED_TOOLS` is a startup default and can be overridden by `docker run -e`.
-- Using `--network none` can break tools that require network access (`leansearch`, `loogle`, `leanfinder`, `hammer_premise`) and dependency downloads.
+- Using `--network none` can break tools that require network access (`leansearch`, `loogle`, `leanfinder`, `gigalean`, `hammer_premise`) and dependency downloads.
 - The entrypoint exits immediately if `LEAN_PROJECT_PATH` does not exist.
 
 For more information, you can use [Awesome MCP Security](https://github.com/Puliczek/awesome-mcp-security) as a starting point.

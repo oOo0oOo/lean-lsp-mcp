@@ -170,8 +170,19 @@ RATE_LIMITS: dict[str, tuple[int, int]] = {
     "leansearch": (90, 30),
     "loogle": (3, 30),
     "leanfinder": (10, 30),
+    "gigalean": (10, 30),
     "hammer_premise": (6, 30),
 }
+
+GIGALEAN_URL_ENV = "GIGALEAN_API_URL"
+DEFAULT_GIGALEAN_URL = "https://api.gigalean.org"
+
+
+def gigalean_url() -> str:
+    return (
+        os.environ.get(GIGALEAN_URL_ENV, "").strip() or DEFAULT_GIGALEAN_URL
+    ).rstrip("/")
+
 
 LEANFINDER_URL_ENV = "LEAN_FINDER_URL"
 DEFAULT_LEANFINDER_URL = "https://lean-lsp-proxy.leanfinder.workers.dev"

@@ -579,3 +579,116 @@ class MinimalHypothesesResult(ToolOutputModel):
         default=0,
         description="Count of implicit {x : α} / instance [inst] binders not probed",
     )
+
+
+class GigaLeanFile(ToolOutputModel):
+    _omit_none_fields = frozenset(
+        {"sorry_free", "t0_verified", "assurance_level", "lean_toolchain"}
+    )
+
+    repo: str
+    path: str
+    blob_url: str
+    paper_id: str | None = None
+    sorry_free: bool | None = None
+    t0_verified: bool | None = None
+    assurance_level: str | None = None
+    lean_toolchain: str | None = None
+
+
+class GigaLeanPaper(ToolOutputModel):
+    paper_id: str
+    repo: str
+    file_count: int
+    url: str
+    sample_path: str | None = None
+
+
+class GigaLeanType(ToolOutputModel):
+    _omit_none_fields = frozenset(
+        {
+            "source_header",
+            "elaborated_type",
+            "is_mathlib_core",
+            "is_cslib_core",
+            "is_foundation_core",
+            "is_private",
+            "sorry_free",
+            "t0_verified",
+            "assurance_level",
+            "t0_receipt_url",
+            "duplicate_count",
+            "lean_toolchain",
+            "snapshot_id",
+        }
+    )
+
+    name: str
+    kind: str
+    type_sig: str
+    repo: str
+    path: str
+    url: str
+    decl_id: str | None = None
+    source_header: str | None = None
+    elaborated_type: str | None = None
+    is_mathlib_core: bool | None = None
+    is_cslib_core: bool | None = None
+    is_foundation_core: bool | None = None
+    is_private: bool | None = None
+    sorry_free: bool | None = None
+    t0_verified: bool | None = None
+    assurance_level: str | None = None
+    t0_receipt_url: str | None = None
+    duplicate_count: int | None = None
+    lean_toolchain: str | None = None
+    snapshot_id: str | None = None
+
+
+class GigaLeanDeclaration(ToolOutputModel):
+    _omit_none_fields = frozenset(
+        {
+            "elaborated_type",
+            "is_mathlib_core",
+            "is_cslib_core",
+            "is_foundation_core",
+            "sorry_free",
+            "t0_verified",
+            "assurance_level",
+            "t0_receipt_url",
+            "lean_toolchain",
+            "snapshot_id",
+        }
+    )
+
+    pinned: Literal[True]
+    decl_id: str
+    name: str
+    source_header: str
+    repo: str
+    path: str
+    head_sha: str
+    line: int
+    url: str
+    elaborated_type: str | None = None
+    is_mathlib_core: bool | None = None
+    is_cslib_core: bool | None = None
+    is_foundation_core: bool | None = None
+    sorry_free: bool | None = None
+    t0_verified: bool | None = None
+    assurance_level: str | None = None
+    t0_receipt_url: str | None = None
+    lean_toolchain: str | None = None
+    snapshot_id: str | None = None
+
+
+class GigaLeanFiles(ToolOutputModel):
+    items: list[GigaLeanFile]
+
+
+class GigaLeanPapers(ToolOutputModel):
+    items: list[GigaLeanPaper]
+
+
+class GigaLeanTypes(ToolOutputModel):
+    items: list[GigaLeanType]
