@@ -385,6 +385,26 @@ async def test_build_in_progress_blocks_only_same_project(
         set_build_in_progress(project1, False)
 
 
+@pytest.mark.asyncio
+async def test_build_in_progress_until_last_overlapping_build_ends(
+    tmp_path: Path, patched_clients: list[_MockAioClient]
+) -> None:
+    project = _make_project(tmp_path / "proj")
+    ctx = _Context(_LifespanContext(project, None))
+
+    set_build_in_progress(project, True)
+    set_build_in_progress(project, True)
+
+    set_build_in_progress(project, False)
+    with pytest.raises(LeanToolError, match="build is in progress"):
+        await startup_client(ctx)
+    assert patched_clients == []
+
+    set_build_in_progress(project, False)
+    await startup_client(ctx)
+    assert len(patched_clients) == 1
+
+
 @pytest.mark.parametrize(
     "get_state",
     [client_utils.get_path_policy, client_utils.get_client, get_serial_scratch_pool],

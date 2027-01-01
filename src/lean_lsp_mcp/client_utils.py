@@ -33,7 +33,11 @@ class ProjectRuntime:
     client: AsyncLeanLSPClient | None = None
     scratch_pool: ScratchPool | None = None
     serial_pool: ScratchPool | None = None
-    build_in_progress: bool = False
+    active_builds: int = 0
+
+    @property
+    def build_in_progress(self) -> bool:
+        return self.active_builds > 0
 
 
 _project_runtimes: dict[Path, ProjectRuntime] = {}
@@ -240,14 +244,24 @@ def get_run_code_pool(ctx: ToolContext) -> ScratchPool:
 
 
 def set_build_in_progress(project_path: Path | str, value: bool) -> None:
+    """Register the start (``True``) or end (``False``) of one project build.
+
+    Builds of the same project can overlap, so they are counted: the project
+    stays marked as building until every registered build has ended.
+    """
     project_key = _project_key(project_path)
     if value:
-        _project_runtime(project_key).build_in_progress = True
+        _project_runtime(project_key).active_builds += 1
     else:
         runtime = _project_runtimes.get(project_key)
         if runtime is not None:
-            runtime.build_in_progress = False
+            runtime.active_builds = max(0, runtime.active_builds - 1)
             _discard_empty_runtime(project_key)
+
+
+def active_build_count(project_path: Path | str) -> int:
+    runtime = _project_runtimes.get(_project_key(project_path))
+    return runtime.active_builds if runtime is not None else 0
 
 
 async def detach_shared_client(
