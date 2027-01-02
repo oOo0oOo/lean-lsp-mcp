@@ -1,4 +1,5 @@
 import re
+from bisect import bisect_right
 from collections import OrderedDict
 from hashlib import sha256
 from pathlib import Path
@@ -35,8 +36,23 @@ def _outline_cache_key(
     return (str(project_path), path, digest, stat.st_mtime_ns, stat.st_size)
 
 
+def _clone_outline_entry(entry: OutlineEntry) -> OutlineEntry:
+    return OutlineEntry(
+        name=entry.name,
+        kind=entry.kind,
+        start_line=entry.start_line,
+        end_line=entry.end_line,
+        type_signature=entry.type_signature,
+        children=[_clone_outline_entry(child) for child in entry.children],
+    )
+
+
 def _copy_outline(outline: FileOutline) -> FileOutline:
-    return outline.model_copy(deep=True)
+    return FileOutline(
+        imports=list(outline.imports),
+        declarations=[_clone_outline_entry(entry) for entry in outline.declarations],
+        total_declarations=outline.total_declarations,
+    )
 
 
 def _get_cached_outline(
@@ -53,17 +69,18 @@ def _get_cached_outline(
 def _store_cached_outline(
     key: tuple[str, str, str, int, int], outline: FileOutline
 ) -> None:
+    cloned = _copy_outline(outline)
     with _OUTLINE_CACHE_LOCK:
-        _OUTLINE_CACHE[key] = _copy_outline(outline)
+        _OUTLINE_CACHE[key] = cloned
         _OUTLINE_CACHE.move_to_end(key)
         while len(_OUTLINE_CACHE) > _OUTLINE_CACHE_MAX_SIZE:
             _OUTLINE_CACHE.popitem(last=False)
 
 
 def _with_max_declarations(
-    outline: FileOutline, max_declarations: int | None
+    outline: FileOutline, max_declarations: int | None, *, copy: bool = True
 ) -> FileOutline:
-    result = _copy_outline(outline)
+    result = _copy_outline(outline) if copy else outline
     if max_declarations and len(result.declarations) > max_declarations:
         result.total_declarations = len(result.declarations)
         result.declarations = result.declarations[:max_declarations]
@@ -136,6 +153,11 @@ def _scan_assignments(text: str, pending: int = 0) -> tuple[int | None, int]:
     appeared yet. Returns the body index (or None) and the updated count, so a
     caller reading line by line never rescans what it has already seen.
     """
+    if ":=" not in text and "let" not in text and "haveI" not in text:
+        return None, pending
+    if pending == 0 and "let" not in text and "haveI" not in text:
+        idx = text.find(":=")
+        return (idx if idx != -1 else None), 0
     for match in _ASSIGNMENT_OR_BINDER_RE.finditer(text):
         if match.group("binder"):
             pending += 1
@@ -157,6 +179,58 @@ def _body_assignment_index(text: str) -> int | None:
     return _scan_assignments(text)[0]
 
 
+_DECLARATION_START_CHARS = frozenset("@plnustdc")
+_SCOPED_SYMBOL_RE = re.compile(
+    r"^\s*(?:namespace|class|structure|inductive|instance)\b", re.M
+)
+
+
+def _signature_text_from_first_line(
+    first_line_rest: str,
+    lines: list[str],
+    start: int,
+    end: int,
+) -> tuple[str | None, bool]:
+    """Scan the declaration signature starting at *start*, with *first_line_rest*
+    as the already-sliced remainder of ``lines[start]`` after keyword and name.
+
+    Returns ``(type_signature, truncated_at_end)``.
+    """
+    parts: list[str] = []
+    pending = 0
+    line = _strip_line_comment(first_line_rest.strip())
+    where = _WHERE_RE.search(line) if "where" in line else None
+    if where is not None:
+        line = line[: where.start()]
+    body_at, pending = _scan_assignments(line, pending)
+    if body_at is not None:
+        sig = line[:body_at].strip()
+        return sig, False
+    parts.append(line)
+    if where is not None:
+        return " ".join(parts).strip(), False
+
+    for index in range(start + 1, end):
+        line = _strip_line_comment(lines[index].strip())
+        if not line or line.startswith(("--", "/-")):
+            continue
+        if _MATCH_ARM_RE.match(line):
+            return " ".join(parts).strip(), False
+        if _NEXT_COMMAND_RE.match(line) or _HASH_COMMAND_RE.match(lines[index]):
+            return None, False
+        where = _WHERE_RE.search(line) if "where" in line else None
+        if where is not None:
+            line = line[: where.start()]
+        body_at, pending = _scan_assignments(line, pending)
+        if body_at is not None:
+            parts.append(line[:body_at])
+            return " ".join(parts).strip(), False
+        parts.append(line)
+        if where is not None:
+            return " ".join(parts).strip(), False
+    return None, True
+
+
 def _signature_text(lines: list[str], start: int, end: int) -> str | None:
     """Source text of the declaration header at *start*, up to its body.
 
@@ -175,7 +249,8 @@ def _signature_text(lines: list[str], start: int, end: int) -> str | None:
                 return " ".join(parts)
             if _NEXT_COMMAND_RE.match(line) or _HASH_COMMAND_RE.match(lines[index]):
                 return None
-        if (where := _WHERE_RE.search(line)) is not None:
+        where = _WHERE_RE.search(line) if "where" in line else None
+        if where is not None:
             line = line[: where.start()]
         body_at, pending = _scan_assignments(line, pending)
         if body_at is not None:
@@ -187,14 +262,22 @@ def _signature_text(lines: list[str], start: int, end: int) -> str | None:
     return None
 
 
-def _extract_declarations(content: str, start: int, end: int) -> list[dict]:
-    """Extract outline declarations from file content."""
-    lines = content.splitlines()
-    decls, i = [], start
+def _extract_declarations_from_lines(
+    lines: list[str],
+    start: int,
+    end: int,
+    *,
+    truncated_lines: set[int] | None = None,
+) -> list[dict]:
+    """Extract outline declarations from pre-split *lines[start:end]*."""
+    decls: list[dict] = []
     stop = min(end, len(lines))
 
-    while i < stop:
-        line = lines[i].strip()
+    for i in range(start, stop):
+        raw_line = lines[i]
+        line = raw_line.strip()
+        if not line or line[0] not in _DECLARATION_START_CHARS:
+            continue
         declaration = _DECLARATION_START_RE.match(line)
         if declaration:
             keyword = declaration.group("keyword")
@@ -203,29 +286,29 @@ def _extract_declarations(content: str, start: int, end: int) -> list[dict]:
                 # Each line sheds its trailing comment first: a comment
                 # belongs to its physical line, and joining before stripping
                 # would let it swallow the rest of the signature.
-                header = _signature_text(lines, i, stop)
-                type_sig = None
-                if header is not None:
-                    # Everything before the body, minus attributes, keyword,
-                    # and name.
-                    header_declaration = _DECLARATION_START_RE.match(header.strip())
-                    if header_declaration:
-                        type_sig = header.strip()[header_declaration.end() :].strip()
-
+                type_sig, truncated = _signature_text_from_first_line(
+                    line[declaration.end() :], lines, i, stop
+                )
+                if truncated and truncated_lines is not None:
+                    truncated_lines.add(i)
                 decls.append(
                     {
                         "name": name,
                         "kind": "method",
                         "range": {
                             "start": {"line": i, "character": 0},
-                            "end": {"line": i, "character": len(lines[i])},
+                            "end": {"line": i, "character": len(raw_line)},
                         },
                         "_keyword": keyword,
                         "_type": type_sig,
                     }
                 )
-        i += 1
     return decls
+
+
+def _extract_declarations(content: str, start: int, end: int) -> list[dict]:
+    """Extract outline declarations from file content."""
+    return _extract_declarations_from_lines(content.splitlines(), start, end)
 
 
 def _flatten_symbols(
@@ -249,6 +332,87 @@ def _flatten_symbols(
         if children:
             result.extend(_flatten_symbols(children, indent + 1, content))
     return result
+
+
+def _merge_source_declarations(
+    all_symbols: list[tuple[dict, int]],
+    source_decls: list[dict],
+) -> None:
+    """Merge source-scan declarations into *all_symbols* by name and line range."""
+    symbols_by_name: dict[str, list[tuple[int, int, int, dict]]] = {}
+    sorted_buckets: dict[
+        str, tuple[list[int], list[int], list[int], list[int], list[dict]]
+    ] = {}
+
+    for order, (sym, _) in enumerate(all_symbols):
+        if sym.get("kind") == "namespace":
+            continue
+        sym_range = sym.get("range")
+        if not sym_range:
+            continue
+        start_info = sym_range.get("start")
+        end_info = sym_range.get("end")
+        if not start_info or not end_info:
+            continue
+        start_line = start_info.get("line", -1)
+        if start_line == -1:
+            continue
+        end_line = end_info.get("line", -1)
+        bare = sym.get("name", "").rsplit(".", 1)[-1]
+        entry = (start_line, end_line, order, sym)
+        bucket = symbols_by_name.get(bare)
+        if bucket is None:
+            symbols_by_name[bare] = [entry]
+        else:
+            bucket.append(entry)
+
+    def find_match(decl_name: str, decl_line: int) -> dict | None:
+        bucket = symbols_by_name.get(decl_name)
+        if not bucket:
+            return None
+        if len(bucket) <= 8:
+            for start_line, end_line, _, sym in bucket:
+                if start_line <= decl_line <= end_line:
+                    return sym
+            return None
+        indexed = sorted_buckets.get(decl_name)
+        if indexed is None:
+            bucket.sort(key=lambda item: item[0])
+            starts = [item[0] for item in bucket]
+            ends = [item[1] for item in bucket]
+            orders = [item[2] for item in bucket]
+            syms = [item[3] for item in bucket]
+            max_ends: list[int] = []
+            running = -1
+            for end_line in ends:
+                if end_line > running:
+                    running = end_line
+                max_ends.append(running)
+            indexed = (starts, ends, orders, max_ends, syms)
+            sorted_buckets[decl_name] = indexed
+        starts, ends, orders, max_ends, syms = indexed
+        idx = bisect_right(starts, decl_line) - 1
+        best_order: int | None = None
+        best_sym: dict | None = None
+        while idx >= 0 and max_ends[idx] >= decl_line:
+            if ends[idx] >= decl_line:
+                order = orders[idx]
+                if best_order is None or order < best_order:
+                    best_order = order
+                    best_sym = syms[idx]
+            idx -= 1
+        return best_sym
+
+    for text_decl in source_decls:
+        decl_line = text_decl["range"]["start"]["line"]
+        decl_name = text_decl["name"].rsplit(".", 1)[-1]
+        match = find_match(decl_name, decl_line)
+        if match is None:
+            all_symbols.append((text_decl, 0))
+        else:
+            match["_keyword"] = text_decl["_keyword"]
+            if text_decl["_type"]:
+                match["_type"] = text_decl["_type"]
 
 
 def _fields_from_symbols(symbols: list[dict]) -> dict[str, list[tuple[str, str]]]:
@@ -339,14 +503,19 @@ def _build_outline_entry(
 
 def _symbol_completeness(symbol: dict) -> tuple[int, int, int, int]:
     """Rank duplicate symbol records by the information they preserve."""
-    start = symbol.get("range", {}).get("start", {}).get("line", -1)
-    end = symbol.get("range", {}).get("end", {}).get("line", start)
+    sym_range = symbol.get("range")
+    if sym_range:
+        start = sym_range.get("start", {}).get("line", -1)
+        end = sym_range.get("end", {}).get("line", start)
+    else:
+        start = -1
+        end = -1
     signature = symbol.get("_type") or symbol.get("detail") or ""
     return (
         max(0, end - start),
         bool(signature),
         len(signature),
-        len(symbol.get("children", [])),
+        len(symbol.get("children", ())),
     )
 
 
@@ -356,7 +525,8 @@ def _deduplicate_symbols(symbols: list[tuple[dict, int]]) -> list[tuple[dict, in
     positions: dict[tuple[str, int], int] = {}
     for symbol, indent in symbols:
         name = symbol.get("name", "").strip()
-        start = symbol.get("range", {}).get("start", {}).get("line", -1)
+        sym_range = symbol.get("range")
+        start = sym_range.get("start", {}).get("line", -1) if sym_range else -1
         key = (name.rsplit(".", 1)[-1], start)
         existing_index = positions.get(key)
         if existing_index is None:
@@ -372,14 +542,36 @@ def _deduplicate_symbols(symbols: list[tuple[dict, int]]) -> list[tuple[dict, in
             preferred, fallback = existing, symbol
             preferred_indent = existing_indent
 
-        merged = dict(preferred)
+        merged = None
         for field in ("_keyword", "_type", "detail"):
-            if not merged.get(field) and fallback.get(field):
+            if not preferred.get(field) and fallback.get(field):
+                if merged is None:
+                    merged = dict(preferred)
                 merged[field] = fallback[field]
-        if not merged.get("children") and fallback.get("children"):
+        if not preferred.get("children") and fallback.get("children"):
+            if merged is None:
+                merged = dict(preferred)
             merged["children"] = fallback["children"]
-        result[existing_index] = (merged, preferred_indent)
+        result[existing_index] = (
+            merged if merged is not None else preferred,
+            preferred_indent,
+        )
 
+    return result
+
+
+def _flatten_symbol_tree(
+    symbols: list[dict], indent: int = 0
+) -> list[tuple[dict, int]]:
+    """Flatten LSP document symbols into ``(symbol, indent)`` pairs."""
+    result: list[tuple[dict, int]] = []
+    for sym in symbols:
+        if isinstance(sym.get("kind"), int):
+            sym["kind"] = SYMBOL_KIND_MAP.get(sym["kind"], "unknown")
+        result.append((sym, indent))
+        children = sym.get("children")
+        if children:
+            result.extend(_flatten_symbol_tree(children, indent + 1))
     return result
 
 
@@ -395,54 +587,35 @@ async def generate_outline_data(
     if cached := _get_cached_outline(cache_key):
         return _with_max_declarations(cached, max_declarations)
 
+    lines = content.splitlines()
     # Extract imports (handles both 'import X' and 'public import X')
     imports = []
-    for line in content.splitlines():
+    for line in lines:
+        if "import" not in line:
+            continue
         s = line.strip()
         if s.startswith("public import "):
             imports.append(s[14:])
         elif s.startswith("import "):
             imports.append(s[7:])
 
+    source_decls = _extract_declarations_from_lines(lines, 0, len(lines))
+
     # Document-symbol requests are barrier-gated by default. Lean can answer
     # from the current document snapshot, so don't wait for full elaboration.
     symbols = await client.document_symbols(path, fresh=False)
-    # Match legacy leanclient behavior: top-level kinds as strings.
-    for symbol in symbols:
-        if isinstance(symbol.get("kind"), int):
-            symbol["kind"] = SYMBOL_KIND_MAP.get(symbol["kind"], "unknown")
-    # Flatten symbol tree and extract declarations from namespaces.
-    all_symbols = _flatten_symbols(symbols, content=content)
+    # Flatten symbol tree, converting numeric LSP kinds to names.
+    all_symbols = _flatten_symbol_tree(symbols)
 
     # Document symbols can omit declarations or their details while Lean is
     # elaborating. Merge source-scan records by source range so reported LSP
     # symbols are enriched instead of duplicated.
-    for text_decl in _extract_declarations(content, 0, len(content.splitlines())):
-        decl_line = text_decl["range"]["start"]["line"]
-        decl_name = text_decl["name"].rsplit(".", 1)[-1]
-        match = next(
-            (
-                sym
-                for sym, _ in all_symbols
-                if sym.get("kind") != "namespace"
-                and sym.get("name", "").rsplit(".", 1)[-1] == decl_name
-                and sym.get("range", {}).get("start", {}).get("line", -1)
-                <= decl_line
-                <= sym.get("range", {}).get("end", {}).get("line", -1)
-            ),
-            None,
-        )
-        if match is None:
-            all_symbols.append((text_decl, 0))
-        else:
-            match["_keyword"] = text_decl["_keyword"]
-            if text_decl["_type"]:
-                match["_type"] = text_decl["_type"]
+    _merge_source_declarations(all_symbols, source_decls)
 
     all_symbols = _deduplicate_symbols(all_symbols)
 
     type_sigs: dict[str, str] = {}
-    fields_map = _fields_from_symbols(symbols)
+    fields_map = _fields_from_symbols(symbols) if symbols else {}
 
     # Build declarations list
     declarations = []
@@ -464,9 +637,7 @@ async def generate_outline_data(
     # producing symbol details. A later call can then pick up signatures that
     # have become available, without making the first call wait for them.
     has_unreported_scoped_symbols = not symbols and bool(
-        re.search(
-            r"^\s*(?:namespace|class|structure|inductive|instance)\b", content, re.M
-        )
+        _SCOPED_SYMBOL_RE.search(content)
     )
     has_unresolved_details = any(
         (sym.get("kind") in METHOD_KIND or sym.get("_keyword"))
@@ -475,4 +646,4 @@ async def generate_outline_data(
     )
     if not has_unreported_scoped_symbols and not has_unresolved_details:
         _store_cached_outline(cache_key, outline)
-    return _with_max_declarations(outline, max_declarations)
+    return _with_max_declarations(outline, max_declarations, copy=False)
