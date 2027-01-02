@@ -51,7 +51,7 @@ def loogle_remote(query: str, num_results: int) -> list[LoogleResult] | str:
     """
     if config.loogle_local_only():
         return "Local Loogle is unavailable; remote fallback is disabled."
-    base = config.loogle_url()
+    base = config.loogle_url().rstrip("/")
     try:
         headers = {"User-Agent": config.user_agent()}
         if extra := config.loogle_headers_raw():

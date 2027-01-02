@@ -207,19 +207,36 @@ async def leansearch(
     )
     results = await server._urlopen_json(req, timeout=10)
 
-    if not results or not results[0]:
+    if isinstance(results, dict):
+        if "error" in results:
+            raise server.LeanToolError(str(results["error"]))
+        raise server.LeanToolError("Unexpected response from leansearch.net")
+    if not isinstance(results, list) or not results or not results[0]:
         return LeanSearchResults(items=[])
 
-    raw_results = [r["result"] for r in results[0][:num_results]]
-    items = [
-        LeanSearchResult(
-            name=".".join(r["name"]),
-            module_name=".".join(r["module_name"]),
-            kind=r.get("kind"),
-            type=r.get("type"),
+    first_batch = results[0]
+    if not isinstance(first_batch, list):
+        raise server.LeanToolError("Unexpected response from leansearch.net")
+
+    items: list[LeanSearchResult] = []
+    for entry in first_batch[:num_results]:
+        raw = entry.get("result") if isinstance(entry, dict) else None
+        if not isinstance(raw, dict):
+            continue
+        name_parts = raw.get("name")
+        module_parts = raw.get("module_name")
+        items.append(
+            LeanSearchResult(
+                name=".".join(str(p) for p in name_parts)
+                if isinstance(name_parts, list)
+                else str(name_parts or ""),
+                module_name=".".join(str(p) for p in module_parts)
+                if isinstance(module_parts, list)
+                else str(module_parts or ""),
+                kind=raw.get("kind"),
+                type=raw.get("type"),
+            )
         )
-        for r in raw_results
-    ]
     return LeanSearchResults(items=items)
 
 
@@ -307,7 +324,13 @@ async def loogle(
         open_world_hint=True,
     ),
 )
-@server.rate_limited("leanfinder", *config.RATE_LIMITS["leanfinder"])
+@server.rate_limited(
+    "leanfinder",
+    *config.RATE_LIMITS["leanfinder"],
+    bypass=lambda: server._custom_backend(
+        config.LEANFINDER_URL_ENV, config.DEFAULT_LEANFINDER_URL
+    ),
+)
 async def leanfinder(
     ctx: server.ToolContext,
     query: Annotated[str, Field(description="Mathematical concept or proof state")],
@@ -341,19 +364,27 @@ async def leanfinder(
         message="Awaiting response from Lean Finder",
     )
     data = await server._urlopen_json(req, timeout=10)
-    if isinstance(data, dict) and "error" in data:
+    if not isinstance(data, dict):
+        raise server.LeanToolError("Unexpected response from Lean Finder")
+    if "error" in data:
         raise server.LeanToolError(str(data["error"]))
 
+    raw_results = data.get("results") or []
+    if not isinstance(raw_results, list):
+        raise server.LeanToolError("Unexpected response from Lean Finder")
+
     results: list[LeanFinderResult] = []
-    for r in data.get("results", []):
+    for r in raw_results:
+        if not isinstance(r, dict):
+            continue
         results.append(
             LeanFinderResult(
-                formal_name=r.get("formal_name", ""),
-                informal_name=r.get("informal_name", ""),
-                kind=r.get("kind", ""),
-                type=r.get("type", ""),
-                informal_description=r.get("informal_description", ""),
-                path=r.get("path", "").replace("/", "."),
+                formal_name=str(r.get("formal_name") or ""),
+                informal_name=str(r.get("informal_name") or ""),
+                kind=str(r.get("kind") or ""),
+                type=str(r.get("type") or ""),
+                informal_description=str(r.get("informal_description") or ""),
+                path=str(r.get("path") or "").replace("/", "."),
             )
         )
 
@@ -405,7 +436,7 @@ async def hammer_premise(
         "k": num_results,
     }
 
-    url = config.hammer_url()
+    url = config.hammer_url().rstrip("/")
     req = urllib.request.Request(
         url + "/retrieve",
         headers={
@@ -421,5 +452,16 @@ async def hammer_premise(
     )
     results = await server._urlopen_json(req, timeout=10)
 
-    items = [PremiseResult(name=r["name"]) for r in results]
+    if isinstance(results, dict):
+        if "error" in results:
+            raise server.LeanToolError(str(results["error"]))
+        raise server.LeanToolError("Unexpected response from hammer premise service")
+    if not isinstance(results, list):
+        raise server.LeanToolError("Unexpected response from hammer premise service")
+
+    items = [
+        PremiseResult(name=r["name"])
+        for r in results
+        if isinstance(r, dict) and isinstance(r.get("name"), str)
+    ]
     return PremiseResults(items=items)
