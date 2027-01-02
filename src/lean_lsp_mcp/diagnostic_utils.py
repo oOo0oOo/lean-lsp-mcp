@@ -256,7 +256,7 @@ def get_line_context(lines: list[str], line: int) -> str:
 def resolve_multi_attempt_column(line_context: str, column: int | None) -> int:
     if column is None:
         return next((i for i, char in enumerate(line_context) if not char.isspace()), 0)
-    if column > len(line_context) + 1:
+    if column < 1 or column > len(line_context) + 1:
         raise LeanToolError(
             f"Column {column} out of range for line of length {len(line_context)}"
         )

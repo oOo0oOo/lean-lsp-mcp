@@ -77,28 +77,45 @@ def _attempt_results(
 ) -> MultiAttemptResult:
     results = []
     for snippet, result in zip(snippets, repl_results):
-        diagnostics = [
-            DiagnosticMessage(
-                severity=message.get("severity", "info"),
-                message=message.get("data", ""),
-                line=message.get("pos", {}).get("line", 0),
-                column=message.get("pos", {}).get("column", 0),
-            )
-            for message in (result.messages or [])
-        ]
-        if result.error:
+        diagnostics = []
+        for message in result.messages or []:
+            position = message.get("pos") or {}
+            severity = message.get("severity") or "info"
+            if severity == "information":
+                severity = "info"
+            text = str(message.get("data") or "")
             diagnostics.append(
                 DiagnosticMessage(
-                    severity="error", message=result.error, line=0, column=0
+                    severity=severity,
+                    message=bound_output(text),
+                    line=max(0, int(position.get("line") or 0)),
+                    column=max(0, int(position.get("column") or 0)),
+                    category=diagnostic_category(severity, text),
+                    hint=diagnostic_hint(severity, text),
+                )
+            )
+        if result.error:
+            error_text = str(result.error)
+            diagnostics.append(
+                DiagnosticMessage(
+                    severity="error",
+                    message=bound_output(error_text),
+                    line=0,
+                    column=0,
+                    category=diagnostic_category("error", error_text),
+                    hint=diagnostic_hint("error", error_text),
                 )
             )
         if result.proof_status and result.proof_status != "Completed":
+            status_text = f"REPL proof status: {result.proof_status}"
             diagnostics.append(
                 DiagnosticMessage(
                     severity="warning",
-                    message=f"REPL proof status: {result.proof_status}",
+                    message=bound_output(status_text),
                     line=0,
                     column=0,
+                    category=diagnostic_category("warning", status_text),
+                    hint=diagnostic_hint("warning", status_text),
                 )
             )
         results.append(
@@ -145,7 +162,7 @@ async def multi_attempt_repl(
         if content is None:
             return None
         lines = content.splitlines()
-        if line > len(lines):
+        if line < 1 or line > len(lines):
             return None
 
         repl_results = await app_ctx.repl.run_snippets(
