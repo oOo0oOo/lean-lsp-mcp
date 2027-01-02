@@ -88,17 +88,93 @@ def find_repl_binary(project_dir: str | None = None) -> str | None:
     return None
 
 
+_IMPORT_LINE_RE = re.compile(r"^(?:(?:public|meta)\s+)*import(?:\s+all\s+\S+|\s+\S+)")
+_COMMENT_TOKEN_RE = re.compile(r"/-|-/|--")
+
+
+def _classify_header_line(line: str, block_depth: int) -> tuple[int, str]:
+    """Classify *line* as 'comment', 'import', or 'code' while tracking block comments."""
+    stripped = line.strip()
+    if block_depth == 0:
+        if not stripped or stripped.startswith("--"):
+            return 0, "comment"
+        if stripped.startswith("/-"):
+            depth = block_depth
+            pos = 0
+            last_close_end: int | None = None
+            while match := _COMMENT_TOKEN_RE.search(line, pos):
+                token = match.group()
+                pos = match.end()
+                if token == "/-":
+                    depth += 1
+                elif token == "-/":
+                    depth = max(depth - 1, 0)
+                    if depth == 0:
+                        last_close_end = pos
+                else:
+                    break
+            if depth > 0:
+                return depth, "comment"
+            assert last_close_end is not None
+            tail = _strip_line_comment(line[last_close_end:])
+            return depth, "comment" if not tail.strip() else "code"
+        if _IMPORT_LINE_RE.match(stripped):
+            return 0, "import"
+        return 0, "code"
+
+    depth = block_depth
+    pos = 0
+    last_close_end: int | None = None
+    while match := _COMMENT_TOKEN_RE.search(line, pos):
+        token = match.group()
+        pos = match.end()
+        if token == "/-":
+            depth += 1
+        elif token == "-/":
+            depth = max(depth - 1, 0)
+            if depth == 0:
+                last_close_end = pos
+                break
+        else:
+            pos = match.start() + 1
+    if depth > 0:
+        return depth, "comment"
+    assert last_close_end is not None
+    tail = _strip_line_comment(line[last_close_end:])
+    return depth, "comment" if not tail.strip() else "code"
+
+
 def _split_imports_with_offset(code: str) -> tuple[str, str, int]:
     """Split code into imports, body, and the body's zero-based line offset."""
     lines = code.splitlines()
     i = 0
-    while i < len(lines) and (not lines[i].strip() or lines[i].startswith("import ")):
+    depth = 0
+    has_imports = False
+    imports: list[str] = []
+    non_imports: list[str] = []
+    while i < len(lines):
+        depth, kind = _classify_header_line(lines[i], depth)
+        if kind == "code":
+            break
+        if kind == "import":
+            has_imports = True
+            imports.append(lines[i].strip())
+        else:
+            non_imports.append(lines[i])
         i += 1
 
-    # Deduplicate imports while preserving order
-    imports = [ln.strip() for ln in lines[:i] if ln.startswith("import ")]
-    header = "\n".join(dict.fromkeys(imports))
-    return header, "\n".join(lines[i:]), i
+    if not has_imports:
+        return "", "\n".join(lines), 0
+
+    # Trim leading/trailing blank lines from the non-import comment block while
+    # preserving comments and deduplicated import order.
+    while non_imports and not non_imports[0].strip():
+        non_imports.pop(0)
+    while non_imports and not non_imports[-1].strip():
+        non_imports.pop()
+
+    header_lines = [*non_imports, *dict.fromkeys(imports)]
+    return "\n".join(header_lines), "\n".join(lines[i:]), i
 
 
 def _split_imports(code: str) -> tuple[str, str]:
