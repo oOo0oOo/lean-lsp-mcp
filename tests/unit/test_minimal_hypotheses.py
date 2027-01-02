@@ -87,6 +87,81 @@ def test_theorem_declared_with_universe_parameters():
     # `.{u}` lists universe parameters; it does not extend the name.
     src = "theorem foo.{u} {α : Sort u} (h : P) : Q := sorry\n"
     assert theorem_declared(src, "foo")
+    assert [b[0] for b in find_theorem_binders(src, "foo")] == [
+        "{α : Sort u}",
+        "(h : P)",
+    ]
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "theorem foo.{u, v} {α : Sort u} {β : Sort v} (h : P) : Q := sorry\n",
+        "theorem foo. {u} {α : Sort u} (h : P) : Q := sorry\n",
+        "theorem Foo.foo.{u} (h : P) : Q := sorry\n",
+        "theorem _root_.foo.{u} (h : P) : Q := sorry\n",
+    ],
+)
+def test_find_theorem_binders_skips_universe_parameters(src: str) -> None:
+    binders = [b[0] for b in find_theorem_binders(src, "foo")]
+    assert "(h : P)" in binders
+
+
+def test_declaration_matching_skips_comments_and_strings() -> None:
+    src = (
+        "/-- Helper; see theorem foo for background.\n"
+        "    theorem foo (fake : Nat) : True := trivial\n"
+        "-/\n"
+        "-- Another note about theorem foo\n"
+        'def note : String := "theorem foo (fake : Nat)"\n'
+        "theorem foo (h1 : P) (h2 : Q) : R := h1\n"
+    )
+    assert theorem_declared(src, "foo")
+    assert [b[0] for b in find_theorem_binders(src, "foo")] == [
+        "(h1 : P)",
+        "(h2 : Q)",
+    ]
+    wrapped = disable_auto_implicit_for_theorem(src, "foo")
+    assert wrapped == (
+        "/-- Helper; see theorem foo for background.\n"
+        "    theorem foo (fake : Nat) : True := trivial\n"
+        "-/\n"
+        "-- Another note about theorem foo\n"
+        'def note : String := "theorem foo (fake : Nat)"\n'
+        "set_option autoImplicit false in\n"
+        "set_option relaxedAutoImplicit false in\n"
+        "theorem foo (h1 : P) (h2 : Q) : R := h1\n"
+    )
+
+
+def test_declaration_matching_returns_false_when_only_in_comment() -> None:
+    src = "/-- Mentions theorem foo -/\ntheorem bar (h : P) : Q := h\n"
+    assert not theorem_declared(src, "foo")
+    assert find_theorem_binders(src, "foo") == []
+    assert disable_auto_implicit_for_theorem(src, "foo") == src
+
+
+def test_declaration_matching_handles_qualified_and_root_names() -> None:
+    src = "theorem Foo.bar (h1 : P) : Q := h1\ntheorem _root_.baz (h2 : R) : S := h2\n"
+    assert theorem_declared(src, "bar")
+    assert theorem_declared(src, "Foo.bar")
+    assert [b[0] for b in find_theorem_binders(src, "bar")] == ["(h1 : P)"]
+    assert [b[0] for b in find_theorem_binders(src, "Foo.bar")] == ["(h1 : P)"]
+    assert theorem_declared(src, "baz")
+    assert [b[0] for b in find_theorem_binders(src, "baz")] == ["(h2 : R)"]
+
+
+def test_find_theorem_binders_ignores_delimiters_in_strings_and_comments() -> None:
+    src = (
+        "def quote : Char := '\"'\n"
+        'theorem foo (h : ")".length = 1) -- (not a binder\n'
+        "  /- ) -/ (h2 : True) : True := by\n"
+        "  trivial\n"
+    )
+    assert [b[0] for b in find_theorem_binders(src, "foo")] == [
+        '(h : ")".length = 1)',
+        "(h2 : True)",
+    ]
 
 
 class TestExplicitHypotheses:
