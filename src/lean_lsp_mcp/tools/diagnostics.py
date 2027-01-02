@@ -72,19 +72,28 @@ async def _resolve_code_action(client, action: dict) -> dict | None:
 def _code_action_edits(
     resolved: dict, document_lines: list[str]
 ) -> list[CodeActionEdit]:
+    workspace_edit = resolved.get("edit") or {}
+    raw_edits: list[dict] = []
+    document_changes = workspace_edit.get("documentChanges") or []
+    if document_changes:
+        for change in document_changes:
+            raw_edits.extend(change.get("edits") or [])
+    else:
+        for text_edits in (workspace_edit.get("changes") or {}).values():
+            raw_edits.extend(text_edits or [])
+
     edits: list[CodeActionEdit] = []
-    for change in (resolved.get("edit") or {}).get("documentChanges", []):
-        for edit in change.get("edits", []):
-            edit_range = range_from_utf16(document_lines, edit["range"])
-            edits.append(
-                CodeActionEdit(
-                    new_text=edit["newText"],
-                    start_line=edit_range["start"]["line"] + 1,
-                    start_column=edit_range["start"]["character"] + 1,
-                    end_line=edit_range["end"]["line"] + 1,
-                    end_column=edit_range["end"]["character"] + 1,
-                )
+    for edit in raw_edits:
+        edit_range = range_from_utf16(document_lines, edit["range"])
+        edits.append(
+            CodeActionEdit(
+                new_text=edit["newText"],
+                start_line=edit_range["start"]["line"] + 1,
+                start_column=edit_range["start"]["character"] + 1,
+                end_line=edit_range["end"]["line"] + 1,
+                end_column=edit_range["end"]["character"] + 1,
             )
+        )
     return edits
 
 
@@ -177,6 +186,10 @@ async def diagnostic_messages(
                 f"Declaration '{declaration_name}' not found in file."
             )
         start_line, end_line = decl_range
+    elif start_line is not None and end_line is not None and start_line > end_line:
+        raise server.LeanToolError(
+            f"start_line ({start_line}) cannot be greater than end_line ({end_line})."
+        )
 
     # Convert 1-indexed to 0-indexed
     start_line_0 = (start_line - 1) if start_line is not None else None
@@ -196,6 +209,24 @@ async def diagnostic_messages(
             "Lean.Widget.getInteractiveDiagnostics",
             {"lineRange": line_range} if line_range else {},
         )
+        if isinstance(diagnostics, dict):
+            if "error" in diagnostics:
+                err = diagnostics["error"]
+                msg = (
+                    err.get("message", "unknown error")
+                    if isinstance(err, dict)
+                    else str(err)
+                )
+                raise server.LeanToolError(
+                    f"LSP error during interactive diagnostics: {msg}"
+                )
+            raise server.LeanToolError(
+                "Unexpected response during interactive diagnostics"
+            )
+        if diagnostics is not None and not isinstance(diagnostics, list):
+            raise server.LeanToolError(
+                "Unexpected response during interactive diagnostics"
+            )
         return InteractiveDiagnosticsResult(diagnostics=diagnostics or [])
 
     report = await client.diagnostics(
